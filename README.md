@@ -1,8 +1,6 @@
-# Offline AI PDF Chatbot (RAG)
+# Offline AI PDF Chatbot using RAG
 
 A completely offline, local Retrieval-Augmented Generation (RAG) chatbot using Python, Streamlit, LangChain, FAISS, and Ollama (LLaMA 3.2:1B).
-
-# Offline AI PDF Chatbot using RAG
 
 An Offline AI-powered PDF Chatbot built using Retrieval-Augmented Generation (RAG), LangChain, FAISS, Streamlit, and Ollama Local LLMs. The project allows users to upload PDF documents and ask contextual questions from the document content without requiring any cloud API or internet dependency.
 
