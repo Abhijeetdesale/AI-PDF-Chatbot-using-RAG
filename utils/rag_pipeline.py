@@ -1,4 +1,4 @@
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import RunnablePassthrough, RunnableParallel
 from langchain_core.output_parsers import StrOutputParser
 
@@ -17,19 +17,20 @@ def build_rag_chain(llm, vectorstore):
     # 1. Configure the retriever
     retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
     
-    # 2. Define the prompt template
-    template = """You are an intelligent, helpful offline AI assistant. 
+    # 2. Define the prompt template with conversation history
+    system_prompt = """You are an intelligent, helpful offline AI assistant. 
 Use the following pieces of retrieved context to answer the user's question. 
 If you don't know the answer based on the context, just say that you don't know. 
 Do not make up an answer.
 
 Context:
-{context}
-
-Question: {input}
-Answer:"""
+{context}"""
     
-    prompt = ChatPromptTemplate.from_template(template)
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", system_prompt),
+        MessagesPlaceholder(variable_name="chat_history"),
+        ("human", "{input}")
+    ])
     
     # 3. Helper function to format retrieved documents
     def format_docs(docs):
@@ -43,9 +44,10 @@ Answer:"""
         | StrOutputParser()
     )
     
-    # 5. Construct the pure LCEL chain that returns both answer and source documents
-    rag_chain_with_source = RunnableParallel(
-        {"context": retriever, "input": RunnablePassthrough()}
+    # 5. Construct the pure LCEL chain that supports chat history and returns sources
+    # It expects an input dictionary: {"input": "user query", "chat_history": [...]}
+    rag_chain_with_source = RunnablePassthrough.assign(
+        context=(lambda x: retriever.invoke(x["input"]))
     ).assign(answer=rag_chain_from_docs)
     
     return rag_chain_with_source

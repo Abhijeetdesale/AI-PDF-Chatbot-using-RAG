@@ -1,3 +1,4 @@
+import streamlit as st
 from langchain_community.llms import Ollama
 
 def get_llm():

@@ -9,6 +9,17 @@ def main():
     st.markdown("### Powered by RAG, FAISS, and Ollama (LLaMA 3.2:1B)")
     
     with st.sidebar:
+        st.header("System Status")
+        import os
+        if "rag_chain" in st.session_state:
+            st.success("✅ RAG Pipeline is active.")
+        elif os.path.exists(os.path.join("vectorstore", "index.faiss")):
+            st.info("💾 Saved database detected. Models will load on first query.")
+        else:
+            st.warning("⚠️ No database found. Please upload PDFs.")
+            
+        st.divider()
+        
         st.header("Document Upload")
         uploaded_files = st.file_uploader("Upload PDF files", type=["pdf"], accept_multiple_files=True)
         if st.button("Process Documents"):
@@ -79,17 +90,63 @@ def main():
         # Add user message to chat history
         st.session_state.messages.append({"role": "user", "content": prompt})
 
+        # Lazy Initialization: Load models on first query if database exists
+        import os
+        if "rag_chain" not in st.session_state and os.path.exists(os.path.join("vectorstore", "index.faiss")):
+            with st.spinner("Initializing models and loading database (this takes a moment)..."):
+                try:
+                    from utils.embeddings import get_embedding_model
+                    from utils.vectorstore import get_vectorstore
+                    from utils.llm import get_llm
+                    from utils.rag_pipeline import build_rag_chain
+                    
+                    embedding_model = get_embedding_model()
+                    vectorstore = get_vectorstore(embedding_model)
+                    
+                    if vectorstore is not None:
+                        llm = get_llm()
+                        rag_chain = build_rag_chain(llm, vectorstore)
+                        st.session_state["vectorstore"] = vectorstore
+                        st.session_state["rag_chain"] = rag_chain
+                except Exception as e:
+                    st.error(f"Error loading database: {str(e)}")
+
         # Check if RAG pipeline is ready
         if "rag_chain" in st.session_state:
             with st.chat_message("assistant"):
                 with st.spinner("Thinking..."):
                     try:
-                        # Call the RAG pipeline
-                        result = st.session_state["rag_chain"].invoke(prompt)
-                        answer = result["answer"]
-                        sources = result["context"]
+                        # Build chat history for LangChain
+                        from langchain_core.messages import HumanMessage, AIMessage
+                        chat_history = []
+                        # Pass the last 6 messages (3 conversation turns) to avoid blowing up context window
+                        for msg in st.session_state.messages[-6:]:
+                            if msg["role"] == "user":
+                                chat_history.append(HumanMessage(content=msg["content"]))
+                            elif msg["role"] == "assistant":
+                                chat_history.append(AIMessage(content=msg["content"]))
+
+                        # Prepare streaming containers
+                        response_container = st.empty()
+                        answer_stream = ""
+                        sources = []
                         
-                        st.markdown(answer)
+                        # Stream the RAG pipeline response
+                        for chunk in st.session_state["rag_chain"].stream({
+                            "input": prompt,
+                            "chat_history": chat_history
+                        }):
+                            # The stream yields dictionary chunks
+                            if "context" in chunk:
+                                sources = chunk["context"]
+                            if "answer" in chunk:
+                                answer_stream += chunk["answer"]
+                                # Update the UI with a typing cursor
+                                response_container.markdown(answer_stream + "▌")
+                                
+                        # Finalize the markdown without the cursor
+                        response_container.markdown(answer_stream)
+                        answer = answer_stream
                         
                         # Display Source Citations
                         with st.expander("📚 View Source Citations"):
